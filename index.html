@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>スピッツ曲カードバトル オンライン</title>
+<title>スピッツ曲カードバトル</title>
 <meta name="claude:search" content="スピッツの曲カードを山札から引いて2〜4人で3セット戦う対戦ゲーム。1台を交代で使い、お題に合わせて曲を出し、パワーアップや引き直しも使える非公式のファン向けページ。">
 <style>
 :root{--bg:#e9f4fb;--card:#fff;--ink:#17335c;--ok:#ffd23f;--ng:#f3b4b4;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
@@ -125,51 +125,106 @@ const rare=a=>a.map(c=>[Math.random()**(1/(SINGLE.has(c.s)?0.35:1)),c]).sort((x,
 const sure=(q,c,ok,back)=>ui(q,[[c,null],['✔ 決定',ok],['戻る',back]]);
 function details(i,back){ui(`${N[i]}が引いたカードの詳細`,[['戻る',back]]);
  $('c').prepend(...P[i].hand.map(c=>{const b=mk(c);face(b,c,true);return b}))}
-
-// ↓ Firebase の Realtime Database の URL を ' ' の中に貼る
-const DB_URL='https://spits-battle-default-rtdb.firebaseio.com/';
-const ON=ITEMS.filter(i=>!i.peek&&!i.extra&&i.t!=='逆転の一手');
-let room=new URLSearchParams(location.search).get('room'),my,timer;
-const show=(t,list=[])=>{$('t').textContent=t;$('c').replaceChildren(...list)};
-const btn=(label,fn,cls)=>{const b=document.createElement('button');if(typeof label!=='object')b.textContent=label;else if(label.m)itemFace(b,label,cls);else face(b,label,label.full);if(typeof label!=='object'&&cls)b.className=cls;b.onclick=fn;return b};
-const api=async(path,body)=>{const res=await fetch(`${DB_URL.replace(/\/$/,'')}/rooms/${path}.json`,body===undefined?{cache:'no-store'}:{method:'PUT',body:JSON.stringify(body)});if(!res.ok)throw new Error(res.status);return res.json()};
-const fail=(go)=>show('通信できませんでした。電波と設定を確認してね',[btn('もう一度',go)]);
-const save=()=>{try{localStorage.setItem('spitz-on-'+room,JSON.stringify(my))}catch(e){}};
-const card=(i,n)=>({s:A[i].s[n],a:A[i].a,i,n:n+1,ai:i,ni:n});
-function start(){
- if(!DB_URL)return show('DB_URL が未設定です。手順.txt を見てね');
- try{my=JSON.parse(localStorage.getItem('spitz-on-'+room))}catch(e){}
- if(room&&my)return wait();
- const e=document.createElement('input');e.placeholder='ニックネーム';e.maxLength=10;
- show(room?'招待された部屋に参加します':'オンライン対戦（2人）',[e,btn(room?'参加する':'部屋を作る',()=>enter((e.value||'').trim()||'ななし'))])}
-async function enter(name){show('接続中…');try{
- let seat=0;
- if(room){const d=await api(room);if(!d)return show('その部屋はありません');if(d.p1)return show('この部屋は満員です');seat=1;await api(room+'/p1',name)}
- else{room=Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>'abcdefghjkmnpqrstuvwxyz23456789'[v%31]).join('');await api(room,{p0:name,rules:mix([...R.keys()]).slice(0,5)});history.replaceState(null,'','?room='+room)}
- const pool=rare(A.flatMap((d,i)=>d.s.map((s,n)=>({s,i,n})))).filter(c=>!c.s.includes('インディーズ版'));
- const items=[];while(items.length<3){let x=Math.random()*sum(ON);const t=ON.find(t=>(x-=t.w)<0);if(!items.includes(ON.indexOf(t)))items.push(ON.indexOf(t))}
- my={seat,hand:pool.slice(-5).map(c=>[c.i,c.n]),items,seen:0,use:-1};save();wait()}catch(x){fail(()=>enter(name))}}
-async function wait(){clearTimeout(timer);let d;try{d=await api(room)}catch(x){return fail(wait)}
- if(!d)return show('その部屋はありません');
- const again=t=>{timer=setTimeout(wait,2000);return t};
- if(!d.p1)return show(again('相手を待っています。このリンクを送ってね\n'+location.href),[btn('リンクをコピー',()=>navigator.clipboard.writeText(location.href))]);
- const names=[d.p0,d.p1],pt=[0,0],P2=d.picks||{};rules=d.rules;
- const both=k=>P2['r'+k]&&P2['r'+k].p0&&P2['r'+k].p1;
- const judge=k=>{r=k;const x=[0,1].map(j=>{const q=P2['r'+k]['p'+j];return {c:card(q.i,q.n),item:q.item>=0?ON[q.item]:null}}),v=x.map(power),w=v[0]===v[1]?-1:v[0]>v[1]?0:1;return {x,v,w}};
- for(let k=0;k<my.seen;k++){const {w}=judge(k);if(w>=0)pt[w]+=k===4?2:1}
- const score=()=>$('info').textContent=`${names[0]} ${pt[0]}点 ／ ${names[1]} ${pt[1]}点`;score();
- const k=my.seen;
- if(k===5)return show(pt[0]===pt[1]?'引き分け！':`🏆 ${names[pt[0]>pt[1]?0:1]}の勝ち！`,[btn('新しい部屋を作る',()=>{location.href=location.pathname})]);
- r=k;const title=`第${k+1}戦 / 5${k===4?'（勝つと2点）':''}\nお題：${R[rules[k]][0]}`;
- if(both(k)){const {x,v,w}=judge(k);if(w>=0)pt[w]+=k===4?2:1;score();
-  return show(`${title}\n\n${names[0]}：${v[0]}　${names[1]}：${v[1]}\n${w<0?'引き分け':names[w]+'の勝ち！'}`,[...x.map(o=>btn({...o.c,full:true})),btn('次へ',()=>{my.seen++;save();wait()})])}
- if((P2['r'+k]||{})['p'+my.seat])return show(again(title+'\n\n相手が選ぶのを待っています…'));
- pick(k,title)}
-function pick(k,title){const hand=my.hand.map(([i,n])=>card(i,n));
- show(title+'\nアイテム（任意）を選んでから曲を押してね',[...hand.map((c,j)=>btn(c,()=>confirmPick(k,title,c,j))),
-  ...my.items.map(id=>{const t=ON[id],can=!t.ok||t.ok(hand);return btn({...t},()=>{if(can){my.use=my.use===id?-1:id;pick(k,title)}},!can?'no':my.use===id?'sel':'')})])}
-function confirmPick(k,title,c,j){const hand=my.hand.map(([i,n])=>card(i,n)),t=ON[my.use],item=t&&(!t.ok||t.ok(hand))?my.use:-1;
- show(`この曲で勝負する？${item>=0?'\nアイテム：'+ON[item].t:''}`,[btn(c),btn('決定',async()=>{show('送信中…');try{await api(`${room}/picks/r${k}/p${my.seat}`,{i:c.ai,n:c.ni,item})}catch(x){return fail(wait)}
-  my.hand.splice(j,1);if(item>=0)my.items.splice(my.items.indexOf(item),1);my.use=-1;save();wait()}),btn('戻る',()=>pick(k,title))])}
-start();
+function ui(t,list){$('info').innerHTML=P.map((p,i)=>`<span class="chip p${i}">${N[i].replace(/&/g,'&amp;').replace(/</g,'&lt;')}<em>${p.pt}</em></span>`).join('');$('t').textContent=t;
+ $('t').hidden=false;$('c').replaceChildren(...list.map(x=>mk(...x)))}
+function mk(label,fn,cls){const b=document.createElement('button');if(typeof label!=='object'){b.textContent=label;if(cls)b.className=cls}else if(label.m)itemFace(b,label,cls);else face(b,label);b.onclick=fn;return b}
+let cpu=0;
+const pass=(i,fn)=>cpu?fn():ui(`${N[i]}に端末を渡してください\n（ほかの人は画面を見ないでね）`,[[`${N[i]}です`,fn]]);
+const stop=()=>{clearInterval(clock);$('time').textContent=''};
+function menu(){stop();redo=null;cpu=0;P=[];N=[];L=null;const saved=loadL();ui('遊び方を選んでください',[['← 戻る',home,'back'],['👥 友だちと対戦（交代で）',()=>num('何人で遊ぶ？',2,10,setup,menu)],['🤖 CPUと対戦',cpuSetup],...(saved?[[`▶ リーグ戦を再開（${saved.names.length}人）`,()=>{L=saved;table()}]]:[])])}
+const build=()=>rare(A.flatMap((x,i)=>x.s.map((s,k)=>({s,a:x.a,i,n:k+1}))).filter(c=>!c.s.includes('インディーズ版')));
+function fresh(){P.forEach(p=>Object.assign(p,{deck:build(),hand:[],items:[],buff:true,redraw:2}));rules=mix([...R.keys()]).slice(0,total());r=0}
+function num(label,min,max,go,prev){const e=document.createElement('input');e.type='number';e.inputMode='numeric';e.min=min;e.max=max;e.placeholder=`${min}〜${max}の数字`;
+ ui(label,[['決定',()=>{const v=Number(String(e.value||'').normalize('NFKC').trim());if(Number.isInteger(v)&&v>=min&&v<=max)return go(v);$('t').textContent=`${label}\n${min}〜${max}の数字を入力してね`}]]);$('c').prepend(mk('← 戻る',prev,'back'),e)}
+function setup(n){const box=Array.from({length:n},(_,i)=>{const e=document.createElement('input');e.placeholder=`プレイヤー${i+1}のニックネーム`;e.maxLength=10;e.value=names[i]||'';return e});
+ ui('ニックネームを入力してね',[['次へ',()=>{const used=[];names=box.map((e,i)=>{let v=(e.value||'').trim()||`プレイヤー${i+1}`;while(used.includes(v))v+=`(${i+1})`;used.push(v);return v});
+  const back=go=>['← 戻る',go,'back'];
+  const sets=(label,go,prev)=>num(label,1,10,k=>{redo=()=>sets(label,go,prev);go(k)},prev);
+  const single=prev=>sets('何セット戦う？',k=>{SETS=k;init(n)},prev);
+  if(n<3)return single(()=>setup(n));
+  const format=()=>ui('試合形式を選んでね',[back(()=>setup(n)),['1試合で決める',()=>single(format)],['リーグ戦（総当たり）',nodes]]);
+  const nodes=()=>num('第何節まで戦う？',2,30,t=>sets('1試合は何セット？',v=>startLeague(n,t,v),nodes),format);
+  format()}],]);$('c').prepend(mk('← 戻る',menu,'back'),...box)}
+let L=null,redo=null;
+const KEY='spitz-league';
+const saveL=()=>{try{localStorage.setItem(KEY,JSON.stringify(L))}catch(e){}};
+const loadL=()=>{try{const v=JSON.parse(localStorage.getItem(KEY));return v&&!v.champ?v:null}catch(e){return null}};
+function pairs(n){const a=[...Array(n).keys()];if(n%2)a.push(-1);const m=a.length,out=[];for(let t=0;t<m-1;t++){for(let i=0;i<m/2;i++)if(a[i]>=0&&a[m-1-i]>=0)out.push([a[i],a[m-1-i]]);a.splice(1,0,a.pop())}return out}
+function startLeague(n,total,sets){cpu=0;L={names:names.slice(0,n),total,sets,k:0,rows:names.slice(0,n).map(()=>({w:0,d:0,l:0,f:0,a:0}))};saveL();table()}
+function table(){stop();P=[];N=[];sd=null;const S=pairs(L.names.length),end=L.k>=L.total*S.length;
+ const R2=L.rows.map((x,i)=>({...x,name:L.names[i],pts:x.w*3+x.d,gd:x.f-x.a})).sort((x,y)=>y.pts-x.pts||y.gd-x.gd||y.f-x.f);
+ const same=(x,y)=>x.pts===y.pts&&x.gd===y.gd&&x.f===y.f;
+ const lines=R2.map(x=>`${R2.findIndex(y=>same(x,y))+1}位 ${x.name}　勝点${x.pts}\n　${x.w}勝${x.d}分${x.l}敗　得失点${x.gd>0?'+':''}${x.gd}　得点${x.f}`).join('\n');
+ if(end){const top=R2.filter(x=>same(x,R2[0])).map(x=>L.names.indexOf(x.name));
+  if(!L.champ&&top.length>1)return ui(`1位が並びました！\n\n順位表\n${lines}`,[['サドンデスへ',()=>{N=L.names.slice();P=N.map(()=>({pt:0}));sudden(top)}],['中断して最初の画面へ',menu]]);
+  if(!L.champ){L.champ=top.map(i=>L.names[i]);saveL()}
+  return ui(`🏆 ${L.champ.length>1?'同時優勝':'優勝'}：${L.champ.join('・')}\n\n最終順位\n${lines}`,[['最初の画面へ',menu]])}
+ const [a,b]=S[L.k%S.length];
+ ui(`順位表（全${L.total}節）\n${lines}\n\n次は第${Math.floor(L.k/S.length)+1}節 ${L.k%S.length+1}/${S.length}試合目\n${L.names[a]} 対 ${L.names[b]}`,[['試合を始める',()=>{N=[L.names[a],L.names[b]];P=[{pt:0},{pt:0}];SETS=L.sets;set=1;sd=null;startSet()}],['中断して最初の画面へ',menu]]);backToSets()}
+function backToSets(){if(redo&&L&&L.k===0)$('c').prepend(mk('← 戻る',()=>{try{localStorage.removeItem(KEY)}catch(e){}L=null;redo()},'back'))}
+function record(){const S=pairs(L.names.length),m=S[L.k%S.length];
+ m.forEach((id,i)=>{const x=L.rows[id],f=P[i].pt,a=P[1-i].pt;x.f+=f;x.a+=a;x[f>a?'w':f<a?'l':'d']++});L.k++;saveL();table()}
+function init(n){L=null;N=names.slice(0,n);P=N.map(()=>({pt:0}));set=1;sd=null;startSet()}
+function cpuSetup(){const e=document.createElement('input');e.placeholder='あなたのニックネーム';e.maxLength=10;e.value=names[0]||'';
+ const level=name=>ui('CPUの強さを選んでね',[['← 戻る',cpuSetup,'back'],...['よわい','ふつう','つよい','かなり強い','めちゃ強い'].map((t,k)=>[`レベル${k+1}：${t}`,()=>sets(name,k+1)])]);
+ const sets=(name,lv)=>num('何セット戦う？',1,10,k=>{redo=()=>sets(name,lv);cpu=lv;SETS=k;L=null;N=[name,`CPU Lv${lv}`];P=[{pt:0},{pt:0}];set=1;sd=null;startSet()},()=>level(name));
+ ui('ニックネームを入力してね',[['次へ',()=>{const name=(e.value||'').trim()||'あなた';names[0]=name;level(name)}]]);$('c').prepend(mk('← 戻る',menu,'back'),e)}
+function dealCpu(h,n){const p=P[1];p.hand=p.deck.splice(-h);p.items=[];while(p.items.length<n)p.items.push(item(p.items))}
+function cpuPlay(you){const p=P[1],lv=cpu,rnd=a=>a[Math.random()*a.length|0];
+ const extra=p.items.find(t=>t.extra&&!t.drawn);if(extra)takeExtra(p,extra);
+ const usable=p.items.filter(t=>!t.peek&&!locked(t)&&(!t.ok||t.ok(p.hand)));
+ const all=p.hand.flatMap(c=>[null,...usable].flatMap(item=>(p.buff?[false,true]:[false]).map(on=>({c,item,on}))));
+ const cost=o=>(o.item?o.item.m:0)+(o.on?1:0),best=a=>a.reduce((m,o)=>power(o)>power(m)||(power(o)===power(m)&&cost(o)<cost(m))?o:m);
+ const plain={c:rnd(p.hand),item:null,on:false},top=best(all.filter(o=>!o.on||r===total()-1));
+ let pick=plain;
+ if(lv===2&&Math.random()<.5)pick=best(all.filter(o=>o.c===plain.c&&!o.on));
+ else if(lv===3&&Math.random()<.6)pick=top;
+ else if(lv===4)pick=top;
+ else if(lv===5){const t=you?power(you):-Infinity,win=all.filter(o=>power(o)>t);
+  if(!you)pick=top;
+  else if(win.length)pick=win.reduce((m,o)=>cost(o)<cost(m)||(cost(o)===cost(m)&&power(o)<power(m))?o:m);
+  else{const low=all.filter(o=>!o.item&&!o.on);pick=low.reduce((m,o)=>power(o)<power(m)?o:m)}}
+ p.hand.splice(p.hand.indexOf(pick.c),1);if(pick.item)p.items.splice(p.items.indexOf(pick.item),1);if(pick.on)p.buff=false;return pick}
+function startSet(){fresh();if(cpu)dealCpu(5,3);pass(0,()=>draw(0));if(set===1&&!L&&redo)$('c').prepend(mk('← 戻る',redo,'back'))}
+function sudden(top){sd=top;fresh();P.forEach(p=>p.redraw=0);if(cpu)dealCpu(3,1);ui(`サドンデス！\n${top.map(i=>N[i]).join('・')}\n曲カード3枚とアイテムカード1枚を引いて、1回だけ勝負します`,[['始める',()=>pass(top[0],()=>draw(top[0]))]])}
+function draw(i,swap){const p=P[i];
+ if(p.hand.length<(sd?3:5))return ui(`${N[i]}：山札からカードを引こう（${p.hand.length}/${sd?3:5}）`,[[`山札から引く（残り${p.deck.length}枚）`,()=>{const c=p.deck.pop();c.fresh=true;p.hand.push(c);draw(i)},'deck'],...p.hand.map(c=>[c,null])]);
+ if(p.items.length<(sd?1:3))return ui(`${N[i]}：アイテムカードを引こう（${p.items.length}/${sd?1:3}）`,[['アイテム山札から引く',()=>{p.items.push(Object.assign(item(p.items),{fresh:true}));draw(i)},'deck'],...p.items.map(t=>[t,null])]);
+ ui(`${N[i]}の手札\n${swap?'戻すカードを選んでね':''}`,[...p.hand.map((c,k)=>[c,()=>{if(swap!==true)return;sure('このカードを引き直す？',c,()=>{p.hand[k]=Object.assign(p.deck.pop(),{fresh:true});p.redraw--;draw(i)},()=>draw(i,true))}]),
+ ...(p.redraw&&!swap?[[`🔄 曲カードを引き直す（合わせてあと${p.redraw}枚）`,()=>draw(i,true)]]:[]),['アイテムカード',null,'head'],...p.items.map((t,k)=>[t,swap==='item'?()=>sure('このアイテムを引き直す？',t,()=>{p.items[k]=Object.assign(item(p.items),{fresh:true});p.redraw--;draw(i)},()=>draw(i,'item')):null]),
+ ...(p.redraw&&!swap?[[`🔄 アイテムカードを引き直す（合わせてあと${p.redraw}枚）`,()=>draw(i,'item')]]:[]),...(swap?[['引き直しをやめる',()=>draw(i)]]:[]),['🔍 引いたカードの詳細を見る',()=>details(i,()=>draw(i))],['手札を確定',()=>!cpu&&ids().indexOf(i)<ids().length-1?pass(ids()[ids().indexOf(i)+1],()=>draw(ids()[ids().indexOf(i)+1])):round()]])}
+const now=()=>`${set}/${r}`,locked=t=>t.lock===now();
+function takeExtra(p,t){const got=Object.assign(item(p.items),{fresh:true});p.items.push(got);Object.assign(t,{drawn:true,lock:now(),need:'追加は使用済み。次の勝負以降に1.4倍として使える'});return got}
+function round(){const m=ids(),order=cpu?[0,1]:m.map((_,k)=>m[(r+k)%m.length]),x=[];
+ const turn=k=>{if(k===order.length&&!x.some(Boolean))return ui('全員時間切れ',[['次へ',next]]);
+  if(k===order.length)return ui(cpu?'CPUもカードを選びました':'準備OK！みんなで画面を見てね',[['オープン！',()=>show(x)]]);const i=order[k];
+  if(cpu&&i===1){x[1]=cpuPlay(x[0]);return turn(k+1)}
+  pass(i,()=>{let on=false,use=null;const view=()=>ui(`${sd?'サドンデス':`第${set}セット ${r+1}/5`}${bonus()===2?'（勝つと2点！）':''}　${N[i]}の番\nお題：${R[rules[r]][0]}`,
+   [['曲カード（押すと出す）',null,'head'],['🔍 手札の曲の詳細を見る',()=>details(i,view)],...P[i].hand.map((c,j)=>[c,()=>sure(`この曲で勝負する？${use?`\n使うアイテム：${use.t}`:''}${on?'\nパワーアップも使う':''}`,c,()=>{stop();const item=use&&(!use.ok||use.ok(P[i].hand))?use:null;if(item)P[i].items.splice(P[i].items.indexOf(item),1);x[i]={c:P[i].hand.splice(j,1)[0],on,item};if(on)P[i].buff=false;turn(k+1)},view)]),
+   ['アイテムカード（使うなら先に押す）',null,'head'],...P[i].items.map(t=>{const can=!locked(t)&&(!t.ok||t.ok(P[i].hand));return [t,()=>{if(t.extra&&!t.drawn)return ui('おかわりカードの使い方を選んでね',[[t,null],['アイテムカードを1枚もらう',()=>{const got=takeExtra(P[i],t);if(use===t)use=null;ui('アイテムカードを1枚もらいました',[[got,null],['曲選びへ',view]])}],[use===t?'1.4倍に使うのをやめる':'この勝負で1.4倍に使う',()=>{use=use===t?null:t;view()}],['戻る',view]]);if(locked(t))return;if(t.peek)return peek(t);if(can){use=use===t?null:t;view()}},!can?'no':use===t?'sel':'']}),
+   ...(P[i].buff?[[`⚡ パワーアップ ${rules[r]===5?'+30秒':'+3'}（1回）${on?'使用中':''}`,()=>{on=!on;view()},on?'sel':'']]:[])]);
+   const peek=t=>ui('のぞくカードを選んでね',[...m.filter(j=>j!==i).flatMap(j=>P[j].hand.map((c,k)=>[`${N[j]}のカード ${k+1}`,()=>{P[i].items.splice(P[i].items.indexOf(t),1);
+     ui(`${N[j]}の手札の1枚\n今のお題での強さ：${power({c,on:false,item:null})}`,[['戻る',view]]);const b=mk(c);face(b,c,true);$('c').prepend(b)}])),['やめる',view]]);
+   view();const limit=Date.now()+LIMIT*1000,count=()=>{const left=Math.ceil((limit-Date.now())/1000);$('time').textContent=`⏱ 残り${left}秒`;
+    if(left<=0){stop();P[i].hand.splice(Math.random()*P[i].hand.length|0,1);m.forEach(j=>{if(j!==i)P[j].pt++});ui(`⏱ 時間切れ！\n${N[i]}以外の${sd?'サドンデス参加者':'全員'}に1点`,[['続ける',()=>turn(k+1)]])}};
+   count();clock=setInterval(count,200)})};
+ turn(0)}
+function show(x){last=x;const w=ids().filter(i=>x[i]);
+ const line=w.map(i=>`${N[i]}：「${x[i].c.s}」\n${x[i].c.a}・${x[i].c.n}曲目${x[i].on?(rules[r]===5?'　⚡+30秒':'　⚡+3'):''}`).join('\n\n');
+ const head=`お題：${R[rules[r]][0]}\n\n${line}`;
+ if(!w.length||(w.length===1&&ids().length===2))return end(head,[]);
+ const v=w.map(i=>power(x[i])),max=Math.max(...v),top=w.filter((_,k)=>v[k]===max);
+ end(`${head}\n\n強さ\n${w.map((i,k)=>`${N[i]} ${v[k]}${SINGLE.has(x[i].c.s)?' ⭐1.5倍':''}${x[i].item?` ＋【${x[i].item.t}】${x[i].item.m}倍`:''}`).join('\n')}`,top.length===w.length&&w.length>1?[]:top)}
+function end(head,w){w.forEach(i=>P[i].pt+=bonus());
+ ui(`${head}\n\n${w.length?w.map(i=>N[i]).join('・')+'の勝ち！':'引き分け'}`,[['次へ',next]]);
+ $('c').prepend(...ids().filter(i=>last[i]).map(i=>{const b=document.createElement('button');face(b,last[i].c,true);return b}))}
+function next(){if(++r<total())return round();
+ if(!sd&&set<SETS){set++;return ui(`第${set-1}セット終了！`,[[`第${set}セットへ`,startSet]])}
+ if(L&&!sd)return record();
+ const m=ids(),max=Math.max(...m.map(i=>P[i].pt)),top=m.filter(i=>P[i].pt===max);
+ if(top.length>1&&!sd)return sudden(top);
+ if(L){L.champ=top.map(i=>N[i]);saveL();return table()}
+ ui(`🏆 ${top.map(i=>N[i]).join('・')}の${top.length>1?'同時':''}優勝！`,[['もう一度遊ぶ',menu]])}
+function home(){ui('どちらで遊ぶ？',[['🎮 ノーマル対戦（1台で・CPU）',menu],['🌐 オンライン対戦（2〜10人）',()=>{location.href='online.html'}]])}
+if(new URLSearchParams(location.search).get('room'))location.replace('online.html'+location.search);else home();
 </script></body></html>
